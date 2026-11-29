@@ -16,6 +16,27 @@
       <Setter Property="Padding" Value="8,4" />
       <Setter Property="CornerRadius" Value="4" />
     </Style>
+    <!-- The × that deletes a conversation: shown on the one pointed at or open. -->
+    <Style Selector="ListBox.whisperThreads Button.deleteThread">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{StaticResource SeTextFaint}" />
+    </Style>
+    <Style Selector="ListBox.whisperThreads ListBoxItem:pointerover Button.deleteThread, ListBox.whisperThreads ListBoxItem:selected Button.deleteThread">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="ListBox.whisperThreads Button.deleteThread:pointerover">
+      <Setter Property="Foreground" Value="{StaticResource SeText}" />
+    </Style>
+    <!-- Clicked once: it says what a second click does, until then. -->
+    <Style Selector="ListBox.whisperThreads Button.deleteThread.confirming">
+      <Setter Property="IsVisible" Value="True" />
+      <Setter Property="Foreground" Value="{StaticResource SeAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
   </UserControl.Styles>
   <DockPanel Width="440" Height="320">
     <DockPanel DockPanel.Dock="Left" Width="150">
@@ -27,6 +48,15 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:WhisperThreadViewModel">
             <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="deleteThread" Classes.confirming="{Binding ConfirmingDelete}"
+                      Margin="2,0,0,0" CommandParameter="{Binding}"
+                      Command="{Binding $parent[ListBox].((vm:WhisperInboxViewModel)DataContext).DeleteCommand}">
+                <Panel>
+                  <TextBlock Text="✕" IsVisible="{Binding !ConfirmingDelete}" ToolTip.Tip="Delete conversation" />
+                  <TextBlock Text="Delete" IsVisible="{Binding ConfirmingDelete}"
+                             ToolTip.Tip="Click again to delete this conversation for good" />
+                </Panel>
+              </Button>
               <Border DockPanel.Dock="Right" Classes="unreadBadge" IsVisible="{Binding HasUnread}" Margin="6,0,0,0">
                 <TextBlock Text="{Binding Unread}" />
               </Border>

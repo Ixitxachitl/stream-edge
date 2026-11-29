@@ -98,6 +98,7 @@ public sealed partial class WhisperInboxViewModel : ObservableObject
             _isOpen = value;
             if (!value)
             {
+                ConfirmDelete(null);
                 Recipients.Close();
                 return;
             }
@@ -133,10 +134,57 @@ public sealed partial class WhisperInboxViewModel : ObservableObject
     [RelayCommand]
     private void Compose()
     {
+        ConfirmDelete(null);
         Selected = null;
         Status = null;
         Recipients.Cancel();
         Composing = true;
+    }
+
+    /// <summary>The conversation whose ✕ was clicked once: asking to be sure.</summary>
+    private WhisperThreadViewModel? _pendingDelete;
+
+    private void ConfirmDelete(WhisperThreadViewModel? thread)
+    {
+        if (_pendingDelete == thread) return;
+        if (_pendingDelete is not null) _pendingDelete.ConfirmingDelete = false;
+        _pendingDelete = thread;
+        if (thread is not null) thread.ConfirmingDelete = true;
+    }
+
+    /// <summary>The first click asks to be sure (the ✕ turns into Delete); the
+    /// second drops the conversation from the inbox and from whispers.json,
+    /// for good, as Twitch keeps no copy. Choosing another conversation, or
+    /// closing the inbox, takes the question back. If it was open, the one
+    /// below it (or above, if it was last) opens instead; with none left,
+    /// the inbox is ready to write.</summary>
+    [RelayCommand]
+    private void Delete(WhisperThreadViewModel? thread)
+    {
+        if (thread is null) return;
+        var at = Threads.IndexOf(thread);
+        if (at < 0) return;
+        if (_pendingDelete != thread)
+        {
+            ConfirmDelete(thread);
+            return;
+        }
+        ConfirmDelete(null);
+        if (Selected == thread)
+        {
+            // Chosen before the removal, which would otherwise leave the list
+            // with no selection.
+            var next = at + 1 < Threads.Count ? Threads[at + 1] : at > 0 ? Threads[at - 1] : null;
+            Selected = next;
+            if (next is null)
+            {
+                Status = null;
+                Composing = true;
+            }
+        }
+        Threads.RemoveAt(at);
+        _archive.Conversations.Remove(thread.Model);
+        Changed();
     }
 
     /// <summary>A whisper to the user. Returns whether it's in plain view
@@ -217,6 +265,7 @@ public sealed partial class WhisperInboxViewModel : ObservableObject
     partial void OnSelectedChanged(WhisperThreadViewModel? value)
     {
         Status = null;
+        if (_pendingDelete != value) ConfirmDelete(null);
         if (value is null) return;
         Composing = false;
         Recipients.Close();
@@ -317,6 +366,10 @@ public sealed partial class WhisperThreadViewModel : ObservableObject
     }
 
     public bool HasUnread => Unread > 0;
+
+    /// <summary>Its ✕ was clicked once: it reads Delete, to be clicked again.</summary>
+    [ObservableProperty]
+    private bool _confirmingDelete;
 
     /// <summary>The last line, for the list.</summary>
     public string Preview => Model.Lines.Count == 0 ? ""

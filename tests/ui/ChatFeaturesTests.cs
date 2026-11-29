@@ -115,6 +115,72 @@ public class ChatFeaturesTests(HeadlessAvalonia ui) : UiTest(ui)
     });
 
     [Fact]
+    public void AConversationCanBeDeleted() => Ui(() =>
+    {
+        var inbox = Inbox(new AppSettings(), (_, _, _) => Task.FromResult<string?>(null));
+        inbox.Load("deleter");
+        inbox.Received("a", "A", "1", "one", DateTimeOffset.Now);
+        inbox.Received("b", "B", "2", "two", DateTimeOffset.Now);
+        inbox.Received("c", "C", "3", "three", DateTimeOffset.Now);
+        Assert.Equal(["C", "B", "A"], inbox.Threads.Select(t => t.Name));
+        inbox.Selected = inbox.Threads[1];
+        inbox.IsOpen = true;
+
+        void Delete(WhisperThreadViewModel thread)
+        {
+            inbox.DeleteCommand.Execute(thread);
+            Assert.True(thread.ConfirmingDelete);
+            inbox.DeleteCommand.Execute(thread);
+            Assert.False(thread.ConfirmingDelete);
+        }
+
+        // One click only asks; choosing another conversation takes it back.
+        var b = inbox.Threads[1];
+        inbox.DeleteCommand.Execute(b);
+        Assert.True(b.ConfirmingDelete);
+        Assert.Equal(3, inbox.Threads.Count);
+        inbox.Selected = inbox.Threads[0];
+        Assert.False(b.ConfirmingDelete);
+
+        // Asking about another moves the question; closing takes it back.
+        inbox.DeleteCommand.Execute(b);
+        inbox.DeleteCommand.Execute(inbox.Threads[2]);
+        Assert.False(b.ConfirmingDelete);
+        Assert.True(inbox.Threads[2].ConfirmingDelete);
+        inbox.IsOpen = false;
+        Assert.False(inbox.Threads[2].ConfirmingDelete);
+        inbox.DeleteCommand.Execute(b);                 // asks again, not deletes
+        Assert.Equal(3, inbox.Threads.Count);
+        inbox.Selected = b;                             // opening it keeps the question
+        inbox.IsOpen = true;
+        Assert.True(b.ConfirmingDelete);
+
+        // The open one goes; the one below it opens in its place.
+        inbox.DeleteCommand.Execute(b);
+        Assert.Equal(["C", "A"], inbox.Threads.Select(t => t.Name));
+        Assert.Equal("A", inbox.Selected?.Name);
+
+        // Another one goes; the open one stays.
+        Delete(inbox.Threads[0]);
+        Assert.Equal("A", Assert.Single(inbox.Threads).Name);
+        Assert.Equal("A", inbox.Selected?.Name);
+
+        // Gone from whispers.json too.
+        inbox.Load("deleter");
+        Assert.Equal("A", Assert.Single(inbox.Threads).Name);
+
+        // The last one: nothing left, ready to write to someone.
+        inbox.IsOpen = true;
+        Delete(inbox.Threads[0]);
+        Assert.False(inbox.HasThreads);
+        Assert.Null(inbox.Selected);
+        Assert.True(inbox.Composing);
+        Assert.Equal(0, inbox.Unread);
+        inbox.Load("deleter");
+        Assert.False(inbox.HasThreads);
+    });
+
+    [Fact]
     public void WhispersDrawEmotesOnceTheyAreKnown() => Ui(() =>
     {
         var vm = Demo();
