@@ -13,10 +13,15 @@
     to also create an annotated git tag (v<version>). -Arch x86 builds the
     32-bit Windows release on a 64-bit Windows machine.
 
+    -Step Publish stops after step 1 and -Step Package runs only step 2, so
+    the release workflow can code-sign the staged files in between.
+
 .EXAMPLE
     pwsh scripts/build-release.ps1
     pwsh scripts/build-release.ps1 -Arch x86
     pwsh scripts/build-release.ps1 -Version 0.2.0 -Tag
+    pwsh scripts/build-release.ps1 -Step Publish   # then sign dist/<name>/*.exe
+    pwsh scripts/build-release.ps1 -Step Package
 #>
 [CmdletBinding()]
 param(
@@ -24,7 +29,9 @@ param(
     # The host's architecture unless given; x86 is for Windows only.
     [ValidateSet('', 'x64', 'x86', 'arm64')]
     [string]$Arch = '',
-    [switch]$Tag
+    [switch]$Tag,
+    [ValidateSet('All', 'Publish', 'Package')]
+    [string]$Step = 'All'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,22 +54,29 @@ if (-not $Version) {
 
 $name    = "StreamEdge-$Version-$platform-$arch"
 $staging = Join-Path $repoRoot "dist/$name"
-if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 
-# The player needs libmpv. On Windows it ships beside the executable;
-# elsewhere it is a system package the user installs (see README).
-if ($platform -eq 'windows') {
-    & (Join-Path $PSScriptRoot 'fetch-libmpv.ps1') -Arch $arch
+if ($Step -ne 'Package') {
+    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+
+    # The player needs libmpv. On Windows it ships beside the executable;
+    # elsewhere it is a system package the user installs (see README).
+    if ($platform -eq 'windows') {
+        & (Join-Path $PSScriptRoot 'fetch-libmpv.ps1') -Arch $arch
+    }
+
+    Write-Host "Publishing $name ($rid)..."
+    dotnet publish app/StreamEdge.App.Avalonia/StreamEdge.App.Avalonia.csproj `
+        -c Release -r $rid --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:VersionPrefix=$Version -o $staging --nologo
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
+
+    Copy-Item LICENSE, README.md $staging
+    Write-Host "Staged $staging"
 }
 
-Write-Host "Publishing $name ($rid)..."
-dotnet publish app/StreamEdge.App.Avalonia/StreamEdge.App.Avalonia.csproj `
-    -c Release -r $rid --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:VersionPrefix=$Version -o $staging --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
-
-Copy-Item LICENSE, README.md $staging
+if ($Step -eq 'Publish') { return }
+if (-not (Test-Path $staging)) { throw "Nothing staged at $staging; run -Step Publish first." }
 
 $out = Join-Path $repoRoot "dist/$name.$archive"
 if (Test-Path $out) { Remove-Item $out -Force }
