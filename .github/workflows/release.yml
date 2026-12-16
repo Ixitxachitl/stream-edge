@@ -53,11 +53,51 @@ jobs:
           $tag = '${{ github.ref_name }}' -replace '^v', ''
           if ($declared -ne $tag) { throw "Tag v$tag does not match VersionPrefix $declared." }
 
-      - name: Build release
+      - name: Publish
+        id: publish
         shell: pwsh
         run: |
           # Hashtable splat: array splatting binds positionally.
-          $params = @{}
+          $params = @{ Step = 'Publish' }
+          if ('${{ inputs.version }}') { $params.Version = '${{ inputs.version }}' }
+          if ('${{ matrix.arch }}') { $params.Arch = '${{ matrix.arch }}' }
+          ./scripts/build-release.ps1 @params
+          $staged = Get-ChildItem dist -Directory -Filter 'StreamEdge-*' | Select-Object -First 1
+          "staging=$($staged.FullName)" >> $env:GITHUB_OUTPUT
+
+      # Signs StreamEdge.exe with Azure Artifact Signing (formerly Trusted
+      # Signing) so Windows names the publisher. Skipped until the
+      # AZURE_SIGNING_* repository variables are set; see docs/SIGNING.md.
+      # libmpv is someone else's binary, so it stays as shipped.
+      - name: Sign Windows executable
+        if: matrix.platform == 'windows' && vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ steps.publish.outputs.staging }}
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Check signature
+        if: matrix.platform == 'windows' && vars.AZURE_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem '${{ steps.publish.outputs.staging }}' -Filter *.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          if ($sig.Status -ne 'Valid') { throw "$($exe.Name) is not validly signed: $($sig.Status) $($sig.StatusMessage)" }
+          Write-Host "Signed by $($sig.SignerCertificate.Subject)"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $params = @{ Step = 'Package' }
           if ('${{ inputs.version }}') { $params.Version = '${{ inputs.version }}' }
           if ('${{ matrix.arch }}') { $params.Arch = '${{ matrix.arch }}' }
           ./scripts/build-release.ps1 @params
