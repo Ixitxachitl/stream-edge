@@ -49,7 +49,11 @@ public sealed record PlaybackStatus(
 public sealed class LivePlaybackSession : IAsyncDisposable
 {
     private static readonly TimeSpan LoadGrace = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan OfflineRetry = TimeSpan.FromSeconds(30);
+    /// <summary>When an offline channel is checked again: soon at first, in
+    /// case Twitch was wrong about it, then every half minute.</summary>
+    private static readonly TimeSpan[] OfflineRetries =
+        [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+    private int _offlineAnswers;
     /// <summary>Playing with no new bytes for this long counts as stuck.
     /// Generous: a prefetch segment alone can take a few seconds to start.</summary>
     internal static TimeSpan NoProgressTimeout { get; set; } = TimeSpan.FromSeconds(12);
@@ -195,6 +199,7 @@ public sealed class LivePlaybackSession : IAsyncDisposable
         _login = login;
         _authToken = string.IsNullOrWhiteSpace(authToken) ? null : authToken;
         _manualPick = false;
+        _offlineAnswers = 0;
         _controller.Reset(DateTimeOffset.UtcNow, keepQuality: false);
         await ResolveAsync().ConfigureAwait(true);
     }
@@ -308,6 +313,7 @@ public sealed class LivePlaybackSession : IAsyncDisposable
             if (fresh) StartFromMemory();
             _server.Start();
             _retryDelay = TimeSpan.FromSeconds(2);
+            _offlineAnswers = 0;
             Reload(DateTimeOffset.UtcNow);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -841,7 +847,7 @@ public sealed class LivePlaybackSession : IAsyncDisposable
         Current = null;
         _player.Stop();
         Publish(Status with { State = PlaybackState.Offline, Quality = null, Message = "Offline" });
-        _retryAt = DateTimeOffset.UtcNow + OfflineRetry;
+        _retryAt = DateTimeOffset.UtcNow + OfflineRetries[Math.Min(_offlineAnswers++, OfflineRetries.Length - 1)];
     }
 
     private void ScheduleRetry(DateTimeOffset now, string message)

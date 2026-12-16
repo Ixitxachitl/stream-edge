@@ -15,7 +15,7 @@ public class ChannelPanelsTests
               {"__typename":"ExtensionPanel"},
               {"__typename":"DefaultPanel","title":null,"description":null,"linkURL":"https://shop.example/","imageURL":null},
               {"__typename":"DefaultPanel","title":"Shop","description":"[Merch here](https://shop.example/) ![logo](x.png)","linkURL":"https://shop.example/","imageURL":null}]}}}
-            """);
+            """)!;
         Assert.Equal(2, panels.Count);
         var rules = panels[0];
         Assert.Equal("Rules", rules.Title);
@@ -25,6 +25,19 @@ public class ChannelPanelsTests
         Assert.Equal([new PanelRun("Be "), new PanelRun("nice", Bold: true), new PanelRun(".\n\nNo spam.")], rules.Runs);
         Assert.Equal("Merch here", panels[1].Description);
         Assert.Equal(new Uri("https://shop.example/"), panels[1].Link);
+    }
+
+    [Fact]
+    public async Task AFailedAnswerIsntAChannelWithoutPanels()
+    {
+        Assert.Empty(ChannelPanels.Parse("""{"data":{"user":{"panels":[]}}}""")!);
+        Assert.Null(ChannelPanels.Parse("""{"errors":[{"message":"service timeout"}],"data":{"user":{"panels":null}}}"""));
+        Assert.Null(ChannelPanels.Parse("<html>"));
+
+        foreach (var answer in new Func<HttpResponseMessage>[]
+                 { () => FakeHttp.Status(System.Net.HttpStatusCode.ServiceUnavailable), () => FakeHttp.Json("""{"errors":[]}""") })
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                ChannelPanels.FetchAsync(new HttpClient(new FakeHttp(_ => answer())), "someone", CancellationToken.None));
     }
 
     [Theory]

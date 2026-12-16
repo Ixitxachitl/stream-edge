@@ -59,8 +59,18 @@ public sealed partial class ChannelPanelViewModel(HttpClient http, bool demo) : 
         Status = "";
     }
 
+    /// <summary>The panels on show couldn't be had: worth asking again.</summary>
+    internal bool Failed { get; private set; }
+
+    /// <summary>When they were last asked for.</summary>
+    internal DateTimeOffset AskedAt { get; private set; }
+
+    private int _loads;
+
     public async Task LoadAsync(ChannelTabViewModel? tab)
     {
+        var mine = ++_loads;
+        Failed = false;
         Show(tab);
         if (tab is null)
         {
@@ -77,11 +87,23 @@ public sealed partial class ChannelPanelViewModel(HttpClient http, bool demo) : 
             else
             {
                 Status = "Loading…";
-                panels = await ChannelPanels.FetchAsync(http, login, CancellationToken.None);
+                AskedAt = DateTimeOffset.Now;
+                try
+                {
+                    panels = await ChannelPanels.FetchAsync(http, login, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+                {
+                    // Not kept: no answer isn't "no panels".
+                    if (mine != _loads || Tab != tab) return;
+                    Failed = true;
+                    Status = "Couldn't load the About panels. Trying again soon…";
+                    return;
+                }
             }
             _cache[login] = panels;
             // Switched channel while this was loading: that load fills it.
-            if (Tab != tab) return;
+            if (mine != _loads || Tab != tab) return;
         }
         Cards.Clear();
         foreach (var panel in panels) Cards.Add(new ChannelPanelCard(panel));

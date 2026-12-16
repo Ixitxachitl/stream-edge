@@ -29,6 +29,9 @@ public sealed class TwitchPlayback(HttpClient http)
 
     public sealed record AccessToken(string Value, string Signature);
 
+    /// <summary>Null when Twitch has no such channel. Throws when it can't
+    /// be reached or answers with an error: that says nothing about whether
+    /// the channel is live (an offline one gets a token too).</summary>
     public async Task<AccessToken?> GetAccessTokenAsync(string login, string? authToken, CancellationToken ct)
     {
         var body = new JsonObject
@@ -54,11 +57,28 @@ public sealed class TwitchPlayback(HttpClient http)
 
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        return ParseAccessToken(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return ParseAccessToken(json)
+               ?? (IsNoSuchChannel(json) ? null : throw new HttpRequestException("Twitch didn't hand out the stream."));
     }
 
-    /// <summary>Pulls value/signature out of the GQL response; null when the
-    /// channel is offline, forbidden (geo/sub-only), or the shape changed.</summary>
+    /// <summary>A proper answer whose token is null, rather than an error.</summary>
+    public static bool IsNoSuchChannel(string json)
+    {
+        try
+        {
+            return JsonNode.Parse(json) is JsonObject answer && answer["errors"] is null
+                   && answer["data"] is JsonObject data
+                   && data.TryGetPropertyValue("streamPlaybackAccessToken", out var token) && token is null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Pulls value/signature out of the GQL response; null when
+    /// there's no such channel, it was an error, or the shape changed.</summary>
     public static AccessToken? ParseAccessToken(string json)
     {
         try

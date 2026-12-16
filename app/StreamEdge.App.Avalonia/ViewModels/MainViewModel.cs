@@ -1599,6 +1599,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// login, from the last refresh.</summary>
     private readonly Dictionary<string, LiveStream> _watchedLive = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Open channels Helix has said are live or not.</summary>
+    private readonly HashSet<string> _watchedKnown = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Whether the user follows a channel, by room id; asked once.</summary>
     private readonly Dictionary<string, bool> _follows = [];
 
@@ -1606,8 +1609,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// list, in tab order; then the starred channels they don't follow that
     /// are live and have no tab. Starred ones that aren't live go with the
     /// followed channels' offline rows, listed only when those are. Signed
-    /// in, a tab is listed once Twitch has said it isn't followed; signed
-    /// out, every open tab is.</summary>
+    /// in, a tab is listed once Twitch has said it isn't followed and
+    /// whether it's live; signed out, every open tab is.</summary>
     private void UpdateWatched()
     {
         var followedLive = Streams.Followed.Select(s => s.Login).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1618,6 +1621,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             if (followedLive.Contains(t.Login)) continue;
             if (signedIn && (t.RoomId is not { } room || _follows.GetValueOrDefault(room, true))) continue;
+            // Just opened and not answered for yet: that isn't offline.
+            if (signedIn && !_watchedKnown.Contains(t.Login) && !_watchedLive.ContainsKey(t.Login)
+                && t.Session?.LastKnownLive != true) continue;
             var row = _watchedLive.TryGetValue(t.Login, out var live)
                 ? WithSharedChat(live with { ProfileImage = live.ProfileImage ?? t.Player.ProfileImage })
                 // No stream info: live is whether it's playing (or was, when
@@ -1672,6 +1678,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             foreach (var room in others.Select(t => t.RoomId).OfType<string>().Where(r => !_follows.ContainsKey(r)).ToList())
                 _follows[room] = await helix.IsFollowingAsync(me, room, _stop.Token);
             var live = others.Count == 0 ? [] : await helix.GetStreamsAsync([.. others.Select(t => t.Login)], _stop.Token);
+            _watchedKnown.UnionWith(others.Select(t => t.Login));
             live = await WithLabelsAsync(helix, await WithAvatarsAsync(helix, live));
             var polled = live.ToDictionary(s => s.Login, StringComparer.OrdinalIgnoreCase);
             _watchedLive.Clear();
@@ -1710,6 +1717,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private async Task RefreshAsync()
     {
         foreach (var tab in Tabs) tab.Session?.RetryNow();
+        if (ShowChannelPanel && ChannelPanel.Failed) _ = ChannelPanel.LoadAsync(FrontTab);
         await RefreshStreamsAsync();
     }
 
@@ -1853,6 +1861,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (!_options.Demo)
             foreach (var tab in Tabs)
                 if (!tab.LookLoaded && now - tab.LookAskedAt >= LookRetry) _ = LoadChannelLookAsync(tab);
+        if (ShowChannelPanel && ChannelPanel.Failed && now - ChannelPanel.AskedAt >= LookRetry)
+            _ = ChannelPanel.LoadAsync(FrontTab);
         // Not just at exit: a crash or power cut should cost at most this
         // tick's worth of layout, tabs and window placement.
         _settings.Save();

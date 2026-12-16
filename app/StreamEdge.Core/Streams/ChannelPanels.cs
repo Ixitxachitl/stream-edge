@@ -32,7 +32,8 @@ public static partial class ChannelPanels
         "query ChannelPanels($login: String!) { user(login: $login) { panels { __typename " +
         "... on DefaultPanel { title description linkURL imageURL } } } }";
 
-    /// <summary>Empty when the channel has none or they couldn't be had.
+    /// <summary>Empty when the channel has none; throws when Twitch can't be
+    /// reached or answers with something else, which isn't the same thing.
     /// Extension panels (web pages) are left out: there's nothing to show
     /// them in.</summary>
     public static async Task<IReadOnlyList<ChannelPanel>> FetchAsync(HttpClient http, string login, CancellationToken ct)
@@ -48,23 +49,21 @@ public static partial class ChannelPanels
         };
         request.Headers.Add("Client-ID", TwitchPlayback.WebClientId);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        try
-        {
-            using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
-            return response.IsSuccessStatusCode ? Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)) : [];
-        }
-        catch (HttpRequestException)
-        {
-            return [];
-        }
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false))
+               ?? throw new HttpRequestException("Unexpected answer from Twitch.");
     }
 
-    public static IReadOnlyList<ChannelPanel> Parse(string json)
+    /// <summary>Null when the answer has no list of panels (an error, or the
+    /// shape changed).</summary>
+    public static IReadOnlyList<ChannelPanel>? Parse(string json)
     {
         var panels = new List<ChannelPanel>();
         try
         {
-            foreach (var p in JsonNode.Parse(json)?["data"]?["user"]?["panels"]?.AsArray() ?? [])
+            if (JsonNode.Parse(json)?["data"]?["user"]?["panels"] is not JsonArray all) return null;
+            foreach (var p in all)
             {
                 if (p?["__typename"]?.GetValue<string>() != "DefaultPanel") continue;
                 var title = p["title"]?.GetValue<string>() is { Length: > 0 } t ? t.Trim() : null;
@@ -80,6 +79,7 @@ public static partial class ChannelPanels
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            return null;
         }
         return panels;
     }

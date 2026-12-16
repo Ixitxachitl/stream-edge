@@ -44,6 +44,12 @@ public sealed class LivePlaybackSessionTests : IDisposable
         /// <summary>This many token requests time out first.</summary>
         public int TokenTimeouts;
 
+        /// <summary>This many token requests answer with an error first.</summary>
+        public int TokenErrors;
+
+        /// <summary>This many playlist requests say the channel isn't live first.</summary>
+        public int NotFounds;
+
         /// <summary>Every request, in order.</summary>
         public readonly System.Collections.Concurrent.ConcurrentQueue<Uri> Requests = new();
 
@@ -55,7 +61,11 @@ public sealed class LivePlaybackSessionTests : IDisposable
             if (uri.Host == "gql.twitch.tv" && Interlocked.Decrement(ref TokenTimeouts) >= 0)
                 // What HttpClient throws when its Timeout passes.
                 throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
-            if (uri.Host == "gql.twitch.tv")
+            if (uri.Host == "usher.ttvnw.net" && Interlocked.Decrement(ref NotFounds) >= 0)
+                return FakeHttp.Status(HttpStatusCode.NotFound);
+            if (uri.Host == "gql.twitch.tv" && Interlocked.Decrement(ref TokenErrors) >= 0)
+                body = """{"errors":[{"message":"service error"}],"data":{"streamPlaybackAccessToken":null}}""";
+            else if (uri.Host == "gql.twitch.tv")
                 body = """{"data":{"streamPlaybackAccessToken":{"value":"{}","signature":"sig"}}}""";
             else if (uri.Host == "usher.ttvnw.net")
                 body = """
@@ -376,6 +386,39 @@ public sealed class LivePlaybackSessionTests : IDisposable
         session.Tick(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5));
         await Until(() => session.Status.State == PlaybackState.Playing);
         Assert.Single(player.Loads);
+    }
+
+    [Fact]
+    public async Task ATokenErrorIsRetriedNotCalledOffline()
+    {
+        var player = new FakePlayer();
+        await using var session = new LivePlaybackSession(new HttpClient(new FakeTwitch { TokenErrors = 1 }), player);
+        await session.StartAsync("someone", authToken: null);
+        Assert.Equal(PlaybackState.Error, session.Status.State);
+
+        session.Tick(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3));
+        await Until(() => session.Status.State == PlaybackState.Playing);
+    }
+
+    [Fact]
+    public async Task AnOfflineAnswerIsCheckedAgainSoonAtFirst()
+    {
+        var player = new FakePlayer();
+        var twitch = new FakeTwitch { NotFounds = 3 };
+        await using var session = new LivePlaybackSession(new HttpClient(twitch), player);
+        await session.StartAsync("someone", authToken: null);
+        int Checks() => twitch.Requests.Count(u => u.Host == "usher.ttvnw.net");
+
+        foreach (var (early, due) in new[] { (1, 4), (8, 11), (25, 31) })
+        {
+            Assert.Equal(PlaybackState.Offline, session.Status.State);
+            var checks = Checks();
+            session.Tick(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(early));
+            Assert.Equal(checks, Checks());
+            session.Tick(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(due));
+            await Until(() => Checks() == checks + 1 && session.Status.State != PlaybackState.Resolving);
+        }
+        Assert.Equal(PlaybackState.Playing, session.Status.State);
     }
 
     [Fact]

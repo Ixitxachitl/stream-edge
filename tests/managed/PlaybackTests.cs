@@ -23,6 +23,14 @@ public class PlaybackTests
     public void UnusableResponsesGiveNull(string json) =>
         Assert.Null(TwitchPlayback.ParseAccessToken(json));
 
+    [Theory]
+    [InlineData("""{"data":{"streamPlaybackAccessToken":null}}""", true)]
+    [InlineData("""{"errors":[{"message":"service error"}],"data":{"streamPlaybackAccessToken":null}}""", false)]
+    [InlineData("""{"data":null}""", false)]
+    [InlineData("not json", false)]
+    public void OnlyACleanNullTokenMeansNoSuchChannel(string json, bool expected) =>
+        Assert.Equal(expected, TwitchPlayback.IsNoSuchChannel(json));
+
     [Fact]
     public void UsherUrlCarriesEscapedTokenAndSignature()
     {
