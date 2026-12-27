@@ -48,7 +48,8 @@ public sealed class LocalTranslatorTests : IDisposable
         var to = Path.Combine(_dir, "uv");
         LocalTranslator.Unpack(archive, name, Convert.ToHexString(SHA256.HashData(archive)), to);
         Assert.Equal(content, File.ReadAllText(to));
-        if (!OperatingSystem.IsWindows()) Assert.True(File.GetUnixFileMode(to).HasFlag(UnixFileMode.UserExecute));
+        // The zip is only for Windows, which has no such bit.
+        if (!OperatingSystem.IsWindows() && name != "uv.zip") Assert.True(File.GetUnixFileMode(to).HasFlag(UnixFileMode.UserExecute));
     }
 
     [Fact]
