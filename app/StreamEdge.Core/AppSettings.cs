@@ -213,6 +213,39 @@ public sealed class AppSettings
     /// <summary>Words the user added to the dictionary.</summary>
     public List<string> SpellingWords { get; set; } = [];
 
+    /// <summary>Chat translation. Off by default: it needs a download, or a
+    /// server to send chat to.</summary>
+    public bool TranslateChat { get; set; }
+
+    /// <summary>Translate with the <see cref="Chat.LocalTranslator"/>
+    /// downloaded on demand; off, with <see cref="TranslateServer"/>.</summary>
+    public bool TranslateOnThisPc { get; set; } = true;
+
+    /// <summary>The languages downloaded for it, besides English and the
+    /// user's own.</summary>
+    public List<string> TranslateLanguages { get; set; } = ["es"];
+
+    /// <summary>Someone's LibreTranslate server, or one the user runs. Its
+    /// API key, if it wants one, lives in <see cref="Auth.SecretStore"/>.</summary>
+    public string TranslateServer { get; set; } = "http://localhost:5000";
+
+    /// <summary>With <see cref="TranslateChat"/>: other people's messages,
+    /// shown under the original.</summary>
+    public bool TranslateIncoming { get; set; } = true;
+
+    /// <summary>With <see cref="TranslateChat"/>: the user's own messages,
+    /// before they're sent. Off until asked for: it changes what others see.</summary>
+    public bool TranslateOutgoing { get; set; }
+
+    /// <summary>The user's language (the server's code); null for the system's.</summary>
+    public string? TranslateMine { get; set; }
+
+    /// <summary>What incoming messages are in; "auto" detects each one's.</summary>
+    public string TranslateFrom { get; set; } = Chat.ChatTranslator.Auto;
+
+    /// <summary>What outgoing messages become; "auto" is the chat's own language.</summary>
+    public string TranslateTo { get; set; } = Chat.ChatTranslator.Auto;
+
     /// <summary>An alert in the window when a favourite goes live.</summary>
     public bool NotifyGoLive { get; set; } = true;
 

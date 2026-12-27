@@ -46,6 +46,21 @@ the redirect URL is unused (`http://localhost` is fine). Then either change
 paste your browser's twitch.tv `auth-token` cookie into the same flyout. It is
 stored encrypted (DPAPI on Windows) and sent only to `gql.twitch.tv`.
 
+## Translating chat
+
+Turn on **Translate chat** under ⚙ → Translation, pick the languages your chats use, and
+press **Download translator**. StreamEdge fetches its own copy of
+[LibreTranslate](https://libretranslate.com/) (AGPL-3.0; about 450 MB on disk, plus 130 to
+370 MB per language) and runs it in the background while the app is open. Chat is translated
+on your computer and isn't sent anywhere. **Remove translator** deletes all of it.
+
+Incoming messages get a translation underneath, from a language you pick or detected per
+message. **My messages** translates what you write before it's sent, into a language you
+pick or the one the chat is using.
+
+To use a LibreTranslate server elsewhere, turn off **On this computer** and enter its
+address and API key; the key is stored like the auth-token above.
+
 ## Release
 
 `pwsh scripts/build-release.ps1` (or `powershell -File …` on Windows) publishes a self-contained single-file build for

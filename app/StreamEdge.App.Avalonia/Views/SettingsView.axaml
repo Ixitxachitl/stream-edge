@@ -4,6 +4,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="using:StreamEdge.AvaloniaApp.Views"
              xmlns:vm="using:StreamEdge.AvaloniaApp.ViewModels"
+             xmlns:chat="using:StreamEdge.Chat"
              x:Class="StreamEdge.AvaloniaApp.Views.SettingsView"
              x:DataType="vm:MainViewModel">
   <UserControl.Styles>
@@ -246,6 +247,105 @@
             </StackPanel>
             <ToggleSwitch IsChecked="{Binding UseRecentMessages}" />
           </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="settingsCard" DataContext="{Binding Services.Translation}" x:DataType="vm:TranslationViewModel">
+        <StackPanel>
+          <StackPanel Classes="cardTitle"><PathIcon Classes="icon" Data="{StaticResource IconGlobe}" /><TextBlock Classes="cardTitle" Text="Translation" /></StackPanel>
+          <Grid Classes="settingRow" ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Classes="settingName" Text="Translate chat" />
+              <TextBlock Classes="settingHint" Text="Other people's messages, your own, or both. Whispers aren't translated." />
+            </StackPanel>
+            <ToggleSwitch x:Name="TranslateSwitch" IsChecked="{Binding IsEnabled}" />
+          </Grid>
+          <StackPanel x:Name="TranslateOptions" IsVisible="{Binding IsEnabled}">
+            <Grid Classes="settingRow" ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Classes="settingName" Text="On this computer" />
+                <TextBlock Classes="settingHint" Text="Private and free, with LibreTranslate. Off, through a LibreTranslate server elsewhere." />
+              </StackPanel>
+              <ToggleSwitch IsChecked="{Binding OnThisPc}" />
+            </Grid>
+            <TextBlock Classes="settingHint" IsVisible="{Binding IsUnsupported}" Margin="0,4"
+                       Text="There's no translator for this kind of computer; a server elsewhere still works." />
+            <!-- Which languages to download, before and after installing. -->
+            <StackPanel IsVisible="{Binding ShowsLocalLanguages}" Spacing="4" Margin="0,4">
+              <TextBlock Classes="settingHint" Text="Languages in your chats, besides English and yours (130 to 370 MB each)" />
+              <ItemsControl x:Name="LocalLanguages" ItemsSource="{Binding LocalLanguages}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="chat:TranslationLanguage">
+                    <Border Classes="wordChip">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Foreground="{StaticResource SeText}" />
+                        <Button Content="×" ToolTip.Tip="Remove this language" CommandParameter="{Binding Code}"
+                                Command="{Binding $parent[ItemsControl].((vm:TranslationViewModel)DataContext).RemoveLanguageCommand}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ComboBox x:Name="AddLanguage" HorizontalAlignment="Stretch" PlaceholderText="Add a language"
+                        DisplayMemberBinding="{Binding Name, DataType=chat:TranslationLanguage}"
+                        ItemsSource="{Binding OtherLanguages}" SelectedItem="{Binding LanguageToAdd}" />
+            </StackPanel>
+            <StackPanel IsVisible="{Binding OffersInstall}" Spacing="4" Margin="0,4">
+              <TextBlock Classes="settingHint" Text="Needs a one-time download. It takes about 450 MB of disk plus the languages, and runs only while StreamEdge does." />
+              <Button x:Name="InstallTranslator" Classes="twitch" Content="Download translator" Command="{Binding InstallCommand}"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            </StackPanel>
+            <StackPanel IsVisible="{Binding !OnThisPc}">
+              <TextBlock Classes="settingHint" Text="Server and API key, if it needs one. Chat is sent to it." Margin="0,4,0,4" />
+              <TextBox Text="{Binding ServerDraft}" PlaceholderText="https://translate.example.com" />
+              <DockPanel Margin="0,4,0,0">
+                <Button DockPanel.Dock="Right" Content="Connect" Command="{Binding ConnectCommand}" Margin="6,0,0,0" />
+                <TextBlock DockPanel.Dock="Right" Text="✓ key set" Foreground="{StaticResource SeAccent}" VerticalAlignment="Center"
+                           Margin="6,0,0,0" IsVisible="{Binding HasKey}" />
+                <TextBox Text="{Binding KeyDraft}" PasswordChar="•" PlaceholderText="API key (optional)" />
+              </DockPanel>
+            </StackPanel>
+            <TextBlock Classes="settingHint" Text="{Binding Status}" Margin="0,4"
+                       IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ProgressBar IsIndeterminate="{Binding IsWorking}" IsVisible="{Binding IsWorking}" Margin="0,0,0,4" />
+            <Button Content="Cancel" Command="{Binding CancelInstallCommand}" IsVisible="{Binding IsInstalling}" Margin="0,0,0,4" />
+            <Grid Classes="settingRow" ColumnDefinitions="*,170">
+              <TextBlock Classes="settingName" Text="My language" VerticalAlignment="Center" />
+              <ComboBox x:Name="MyLanguage" Grid.Column="1" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=chat:TranslationLanguage}"
+                        ItemsSource="{Binding Languages}" SelectedItem="{Binding MyLanguage}" />
+            </Grid>
+            <Grid Classes="settingRow" ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Classes="settingName" Text="Incoming messages" />
+                <TextBlock Classes="settingHint" Text="New messages get a translation underneath" />
+              </StackPanel>
+              <ToggleSwitch IsChecked="{Binding Incoming}" />
+            </Grid>
+            <Grid Classes="settingRow" ColumnDefinitions="*,170" IsVisible="{Binding Incoming}">
+              <TextBlock Classes="settingHint" Text="From" VerticalAlignment="Center" />
+              <ComboBox x:Name="FromLanguage" Grid.Column="1" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=chat:TranslationLanguage}"
+                        ItemsSource="{Binding FromLanguages}" SelectedItem="{Binding From}" />
+            </Grid>
+            <Grid Classes="settingRow" ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Classes="settingName" Text="My messages" />
+                <TextBlock Classes="settingHint" Text="Translated before they're sent; emotes, links and @names stay as typed" />
+              </StackPanel>
+              <ToggleSwitch IsChecked="{Binding Outgoing}" />
+            </Grid>
+            <Grid Classes="settingRow" ColumnDefinitions="*,170" IsVisible="{Binding Outgoing}">
+              <TextBlock Classes="settingHint" Text="To" VerticalAlignment="Center" />
+              <ComboBox x:Name="ToLanguage" Grid.Column="1" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=chat:TranslationLanguage}"
+                        ItemsSource="{Binding ToLanguages}" SelectedItem="{Binding To}" />
+            </Grid>
+            <Button Content="Remove translator from this computer" Command="{Binding UninstallCommand}" IsVisible="{Binding OffersUninstall}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4,0,0" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

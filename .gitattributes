@@ -1,2 +1,5 @@
 # Shell scripts run under bash, also on Windows runners: keep LF.
 *.sh text eol=lf
+# Embedded, and the first is hashed at run time: the same bytes everywhere.
+app/StreamEdge.Core/Chat/Translator/requirements.txt text eol=lf
+app/StreamEdge.Core/Chat/Translator/launcher.py text eol=lf

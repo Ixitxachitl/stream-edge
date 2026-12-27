@@ -23,6 +23,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Chat\Dictionaries\en_US.aff" LogicalName="StreamEdge.Dictionaries.en_US.aff" />
     <EmbeddedResource Include="Chat\Dictionaries\en_US.dic" LogicalName="StreamEdge.Dictionaries.en_US.dic" />
+    <!-- What installs and runs LibreTranslate, on demand. -->
+    <EmbeddedResource Include="Chat\Translator\requirements.txt" LogicalName="StreamEdge.Translator.requirements.txt" />
+    <EmbeddedResource Include="Chat\Translator\launcher.py" LogicalName="StreamEdge.Translator.launcher.py" />
   </ItemGroup>
 
   <ItemGroup>

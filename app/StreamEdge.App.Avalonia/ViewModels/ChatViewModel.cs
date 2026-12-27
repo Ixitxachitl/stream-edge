@@ -47,6 +47,11 @@ public sealed partial class ChatEntry : ObservableObject
     [ObservableProperty]
     private string? _pronoun;
 
+    /// <summary>What it says in the user's language or, on their own line,
+    /// what they wrote before it was translated; null for neither.</summary>
+    [ObservableProperty]
+    private LineTranslation? _translation;
+
     [ObservableProperty]
     private bool _isDeleted;
 
@@ -324,11 +329,13 @@ public sealed partial class ChatViewModel : ObservableObject
 
     /// <summary>A line the user just sent, drawn from what Twitch said about
     /// them (badges, colour) since the message itself never comes back.</summary>
-    public void AddOwn(ChatMessage message)
+    /// <param name="written">What they wrote, if that was translated.</param>
+    public void AddOwn(ChatMessage message, string? written = null)
     {
         // Twitch doesn't echo it, so it lacks the shared chat tag the
         // others get: it was sent here.
         Add(IsShared && RoomId is { } room ? message with { SourceRoomId = room } : message, own: true);
+        if (written is not null) Lines[^1].Translation = new LineTranslation("You wrote", written);
         if (_pendingOwnId is { } id)
         {
             _pendingOwnId = null;
@@ -363,9 +370,32 @@ public sealed partial class ChatViewModel : ObservableObject
         // Official Twitch chat doesn't show joins and parts; they're opt-in.
         if (message.Kind == ChatMessageKind.Membership && !_settings.ShowJoinPart) return;
 
-        Lines.Add(NewEntry(message, own));
+        var entry = NewEntry(message, own);
+        Lines.Add(entry);
+        // Live lines only: a channel's whole history at once would swamp a
+        // small server.
+        if (!own) _services?.Translation.Translate(entry);
         while (Lines.Count > Math.Max(50, _settings.ChatScrollback))
             Lines.RemoveAt(0);
+    }
+
+    /// <summary>Lines the chat's language is told from: enough to outweigh
+    /// the odd visitor in another one.</summary>
+    private const int SampleLines = 10;
+
+    /// <summary>What was said here lately (or, answering someone, what they
+    /// said), for telling which language to answer in.</summary>
+    public string LanguageSample(ChatEntry? reply) => reply is not null
+        ? ChatTranslator.WordsOf(reply.Tokens)
+        : string.Join('\n', Lines.Reverse()
+            .Where(l => !l.IsFromSelf && !l.IsDeleted && l.Message.Kind is ChatMessageKind.Message or ChatMessageKind.Action)
+            .Select(l => ChatTranslator.WordsOf(l.Tokens)).Where(w => w.Length > 0).Take(SampleLines));
+
+    /// <summary>Incoming translation was turned off.</summary>
+    public void ClearTranslations()
+    {
+        foreach (var entry in Lines)
+            if (!entry.IsOwn) entry.Translation = null;
     }
 
     private ChatEntry NewEntry(ChatMessage message, bool own)

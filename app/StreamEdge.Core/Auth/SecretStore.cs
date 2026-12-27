@@ -18,6 +18,8 @@ public static class SecretStore
     /// <summary>The twitch.tv "auth-token" browser cookie, used only for the
     /// GQL playback-token request (ad-free for subs/Turbo).</summary>
     public const string PlaybackAuthToken = "playback-auth-token";
+    /// <summary>For a LibreTranslate server that asks for one.</summary>
+    public const string TranslateApiKey = "translate-api-key";
 
     private static readonly byte[] Entropy = "StreamEdge.SecretStore.v1"u8.ToArray();
 

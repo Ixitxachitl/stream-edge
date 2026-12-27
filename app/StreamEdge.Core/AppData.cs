@@ -25,6 +25,14 @@ public static class AppData
         }
     }
 
+    /// <summary>For big downloads: on Windows the local folder, as %APPDATA%
+    /// may roam between computers. The overrides hold here too.</summary>
+    public static string LocalPathFor(string name) =>
+        Override is not null || Environment.GetEnvironmentVariable("STREAMEDGE_DATA") is { Length: > 0 }
+            ? PathFor(name)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                Environment.SpecialFolderOption.Create), "StreamEdge", name);
+
     public static string PathFor(string fileName) => Path.Combine(Directory, fileName);
 
     /// <summary>The previous good copy of <paramref name="path"/>, kept by

@@ -44,6 +44,7 @@ public sealed class ChatLine : Border
     private static readonly IBrush TextBrush = Brush("#EFEFF1");
     private static readonly IBrush LinkBrush = Brush("#BF94FF");
     private static readonly IBrush SystemBrush = Brush("#ADADB8");
+    private static readonly IBrush TranslationBrush = Brush("#9FD8CB");
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
@@ -91,6 +92,17 @@ public sealed class ChatLine : Border
         var text = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, ContextFlyout = null };
         text.Inlines = BuildInlines(entry);
         stack.Children.Add(text);
+        if (entry.Translation is { } translation && (!entry.IsDeleted || entry.ShowsDeletedText))
+        {
+            var under = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, ContextFlyout = null, Margin = new Thickness(12, 0, 0, 0) };
+            under.Inlines =
+            [
+                new Run(translation.Label + ": ") { Foreground = DimBrush, FontSize = 11.5 },
+                new Run(translation.Text) { Foreground = entry.IsDeleted ? DimBrush : TranslationBrush },
+            ];
+            if (entry.IsDeleted) CrossOut(under.Inlines, 1);
+            stack.Children.Add(under);
+        }
         _replyButton = CanReply(entry) ? ReplyButton(entry) : null;
         if (_replyButton is null)
         {

@@ -63,6 +63,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         // Shared chat: a channel's name and icon arrived.
         Services.ChannelLoaded += OnChannelLoaded;
         if (options.Demo) Services.LookUpChannels = false;
+        Services.Translation.IncomingStopped += () =>
+        {
+            foreach (var tab in Tabs) tab.Chat.ClearTranslations();
+        };
+        Services.Translation.Problem += why =>
+        {
+            if (ActiveTab is { } tab)
+                tab.Chat.Add(ChatMessage.System(tab.Login, $"Chat isn't being translated: {why}. It carries on once that's fixed.", DateTimeOffset.Now));
+        };
         EmoteMenu = new EmoteMenuViewModel(Services, () => ActiveTab, Account);
         ModMenu = new ModMenuViewModel(() => ActiveTab, Moderation);
         Whispers = new WhisperInboxViewModel(settings, Services, SendWhisperAsync, LocalChannels, SearchChannelsAsync, ui);
@@ -837,8 +846,48 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var reply = tab.Chat.ReplyTo?.Message;
+        var answered = tab.Chat.ReplyTo;
+        var reply = answered?.Message;
         tab.Chat.ReplyTo = null;
+        if (Services.Translation.TranslatesOutgoing)
+        {
+            using var turn = await Services.Translation.TakeTurnAsync();
+            string translated;
+            try
+            {
+                translated = await TranslateOutgoingAsync(tab, text, answered);
+            }
+            catch (TranslationException ex)
+            {
+                // Not sent in a language the chat wasn't meant to get: back in
+                // the box, unless something else is being written there.
+                if (tab.Chat.Draft.Length == 0)
+                {
+                    tab.Chat.Draft = text;
+                    tab.Chat.ReplyTo ??= answered;
+                }
+                tab.Chat.Add(ChatMessage.System(tab.Login, $"Not sent, couldn't translate it: {ex.Message}.", DateTimeOffset.Now));
+                return;
+            }
+            await SendTextAsync(tab, translated, reply, written: translated == text ? null : text);
+            return;
+        }
+        await SendTextAsync(tab, text, reply, written: null);
+    }
+
+    /// <summary>The message in the chat's language; "/me " stays in front.</summary>
+    private async Task<string> TranslateOutgoingAsync(ChannelTabViewModel tab, string text, ChatEntry? answered)
+    {
+        var action = text.StartsWith("/me ", StringComparison.OrdinalIgnoreCase) ? text[..4] : "";
+        var body = text[action.Length..];
+        var tokens = Services.Tokenize(new ChatMessage(DateTimeOffset.Now, ChatMessageKind.Message, tab.Login,
+            Account.Login, null, null, [], body), tab.Chat.RoomId, own: true);
+        return action + await Services.Translation.TranslateOutgoingAsync(body, tokens, tab.Chat.LanguageSample(answered));
+    }
+
+    private async Task SendTextAsync(ChannelTabViewModel tab, string text, ChatMessage? reply, string? written)
+    {
+        if (_chat is null) return;
         await _chat.SendMessageAsync(tab.Login, text, reply?.Id);
 
         // Twitch doesn't echo our own PRIVMSG back, so draw it here, the way
@@ -858,7 +907,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             UserId = _globalUserState?.UserId ?? Account.UserId,
             ReplyParentName = reply?.Sender,
             ReplyParentBody = reply?.Text,
-        });
+        }, written);
     }
 
     [GeneratedRegex(" {2,}")]
@@ -1874,6 +1923,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         await _clock.DisposeAsync().ConfigureAwait(false);
         await _playbackClock.DisposeAsync().ConfigureAwait(false);
+        // First: it's a process of its own, and exit only waits so long.
+        Services.Translation.Dispose();
         foreach (var tab in Tabs.ToList()) await tab.DisposeAsync().ConfigureAwait(false);
         _stop.Cancel();
         if (_chat is not null) await _chat.DisposeAsync().ConfigureAwait(false);

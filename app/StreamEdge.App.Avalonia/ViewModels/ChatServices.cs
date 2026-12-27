@@ -19,7 +19,7 @@ public sealed class ChatServices
 
     private readonly HttpClient _http;
 
-    public ChatServices(HttpClient http, AppSettings settings, IUiDispatcher ui, Func<string?> selfLogin)
+    public ChatServices(HttpClient http, AppSettings settings, IUiDispatcher ui, Func<string?> selfLogin, ILocalTranslator? translator = null)
     {
         _http = http;
         Settings = settings;
@@ -29,6 +29,7 @@ public sealed class ChatServices
         Emotes.Apply(settings);
         Badges = new TwitchBadges();
         Pronouns = new PronounService(http);
+        Translation = new TranslationViewModel(http, settings, ui, translator);
     }
 
     public AppSettings Settings { get; }
@@ -37,6 +38,7 @@ public sealed class ChatServices
     public EmoteRegistry Emotes { get; }
     public TwitchBadges Badges { get; }
     public PronounService Pronouns { get; }
+    public TranslationViewModel Translation { get; }
 
     // ----- Channels by room id (shared chat) ---------------------------------
 
