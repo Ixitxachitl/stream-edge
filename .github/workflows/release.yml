@@ -1,7 +1,8 @@
 # Builds StreamEdge for every supported platform and attaches the artifacts to
 # a GitHub release, published as Latest with whichever builds succeeded (see
 # publish); the website (stream-tools) picks it up within the hour once all
-# four are in. Each platform builds on its own runner.
+# four are in. Each platform builds on its own runner, except macOS, built on
+# Linux: GitHub's Macs can go without a free machine for days.
 name: release
 
 on:
@@ -32,9 +33,7 @@ jobs:
           - os: ubuntu-24.04-arm
             platform: linux-arm64
             artifact: dist/*.tar.gz
-          # Intel, building for Apple Silicon: GitHub's arm64 Macs
-          # (macos-latest) can go without a free machine for days.
-          - os: macos-15-intel
+          - os: ubuntu-latest
             platform: macos
             arch: arm64
             artifact: dist/*.zip
@@ -43,7 +42,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          # Apple Silicon only runs signed programs, and SDK 8 can sign one
+          # only on a Mac; later ones do it anywhere.
+          dotnet-version: ${{ matrix.platform == 'macos' && '10.0.x' || '8.0.x' }}
 
       # A mismatch fails here rather than producing artifacts whose names
       # disagree with the release they are attached to.
@@ -62,6 +63,7 @@ jobs:
         run: |
           # Hashtable splat: array splatting binds positionally.
           $params = @{ Step = 'Publish' }
+          if ('${{ matrix.platform }}' -eq 'macos') { $params.Platform = 'macos' }
           if ('${{ inputs.version }}') { $params.Version = '${{ inputs.version }}' }
           if ('${{ matrix.arch }}') { $params.Arch = '${{ matrix.arch }}' }
           ./scripts/build-release.ps1 @params
@@ -97,10 +99,16 @@ jobs:
           if ($sig.Status -ne 'Valid') { throw "$($exe.Name) is not validly signed: $($sig.Status) $($sig.StatusMessage)" }
           Write-Host "Signed by $($sig.SignerCertificate.Subject)"
 
+      # Unsigned, macOS would kill it at launch.
+      - name: Check the macOS signature
+        if: matrix.platform == 'macos'
+        run: python3 scripts/check-macos-signature.py '${{ steps.publish.outputs.staging }}/StreamEdge'
+
       - name: Package
         shell: pwsh
         run: |
           $params = @{ Step = 'Package' }
+          if ('${{ matrix.platform }}' -eq 'macos') { $params.Platform = 'macos' }
           if ('${{ inputs.version }}') { $params.Version = '${{ inputs.version }}' }
           if ('${{ matrix.arch }}') { $params.Arch = '${{ matrix.arch }}' }
           ./scripts/build-release.ps1 @params
@@ -113,8 +121,8 @@ jobs:
 
   publish:
     needs: build
-    # Whichever platforms built: GitHub's macOS runners can go unavailable
-    # for hours. Re-running a missing platform's build ("Re-run failed jobs")
+    # Whichever platforms built: a runner can go unavailable for hours.
+    # Re-running a missing platform's build ("Re-run failed jobs")
     # runs this again and adds its download to the release. The website
     # waits until all four are there, so it never links a missing file.
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}

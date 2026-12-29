@@ -1,4 +1,5 @@
-# Build and test on every push and pull request, on all three desktop OSes.
+# Build and test on every push and pull request. macOS has its own workflow
+# (ci-macos.yml): GitHub often has no Mac free, which would fail this one.
 name: ci
 
 on:
@@ -11,8 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # An Intel Mac: the arm64 ones are often unavailable (see release.yml).
-        os: [windows-latest, ubuntu-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
